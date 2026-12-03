@@ -14,6 +14,10 @@ Wejścia: zakładka `/zmiany` (lista z filtrami: status, wykonawca, „w cenie l
 
 ## Decyzje
 
+- **Lokal jest ważniejszy niż tytuł zmiany** (feedback Rafała po pierwszym użyciu, 2026-12-03): lista `/zmiany` jest pogrupowana PO LOKALACH (karta lokalu z dużym numerem → wiersze zmian), nagłówek karty zmiany to „Lokal B1.2.M20", tytuł jest podtytułem.
+- **Pozycje zmiany jako rozwijana lista**: zwinięty wiersz pokazuje zakres (opis) dużą czcionką + wykonawcę, kwoty i status; edycja po rozwinięciu. Przy jednej pozycji jest od razu rozwinięta, przy kilku wszystkie zwinięte. Stan otwarcia trzyma `ChangeItems` (karta pozycji przemontowuje się po zapisie).
+- **Zmiany widoczne w module Lokale**: kolumna „Zmiany lok." na liście lokali (znacznik z liczbą; bursztynowy = są w toku; klik → `/zmiany?unit=<id>`) oraz na karcie lokalu znacznik w nagłówku + panel `UnitChangesPanel` z rozpisanymi pozycjami każdej zmiany („brak — lokal w standardzie", gdy nie ma żadnej). Panel i znaczniki widzi każdy z dostępem do Lokali; wejście w zmianę wymaga uprawnienia `zmiany`.
+
 - **Rozliczenie na poziomie POZYCJI** (`billing`: `PLATNA` | `W_CENIE`), nie całej zmiany — bo jedna zmiana bywa mieszana (ścianki gratis z negocjacji, dodatkowe gniazda płatne). Zmiana pokazuje zbiorczą etykietę „W cenie lokalu" / „Częściowo w cenie".
 - **„W cenie lokalu" = element negocjacji sprzedażowej** (decyzja Rafała 2026-12-03). Pozycja gratis nadal ma **koszt wykonawcy** — sumujemy go jako „nasz koszt ustępstwa". Cena dla klienta jest wtedy wyłączona (0).
 - **Pula z negocjacji na kliencie**: `Client.freeChangesLimit` (zł netto wg kosztu wykonawcy) + `Client.freeChangesNote` (co uzgodniono). Pusty limit + notatka = „bez limitu kwotowego". Wykorzystanie = suma `cost` pozycji `W_CENIE` (bez niewykonalnych i bez zmian odrzuconych) — `freeChangesUsed()` w `lib/zmiany/server.ts`. Przekroczenie puli pokazuje ostrzeżenie, **nie blokuje** (decyzja handlowa, nie systemowa). Klient z pulą → nowa zmiana domyślnie „w cenie lokalu".

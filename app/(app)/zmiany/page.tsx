@@ -10,29 +10,33 @@ import {
   changeBillingSummary,
   changeTotals,
   fmtZl,
+  pluralZmiana,
   type ChangeKind,
   type ChangeStatus,
 } from '@/lib/zmiany/constants'
 
 /**
- * /zmiany — zmiany lokatorskie: wszystkie zgłoszenia nabywców z filtrami.
+ * /zmiany — zmiany lokatorskie pogrupowane PO LOKALACH (lokal jest ważniejszy niż tytuł
+ * zmiany — decyzja Rafała 2026-12-03). Każdy lokal to karta z listą swoich zmian.
  * Patrz docs/zmiany-lokatorskie-decyzje.md.
  */
 export default async function ChangesPage({
   searchParams,
 }: {
-  searchParams: { q?: string; status?: string; billing?: string; sub?: string }
+  searchParams: { q?: string; status?: string; billing?: string; sub?: string; unit?: string }
 }) {
   const q = (searchParams.q || '').trim()
   const status = searchParams.status || ''
   const billing = searchParams.billing || ''
   const sub = searchParams.sub || ''
+  const unitFilter = searchParams.unit || ''
 
   const where: any = {
     AND: [
       status === 'OTWARTE' ? { status: { notIn: CHANGE_CLOSED_STATUSES } } : status ? { status } : {},
       billing === 'W_CENIE' ? { items: { some: { billing: 'W_CENIE' } } } : {},
       sub ? { items: { some: { subcontractorId: sub } } } : {},
+      unitFilter ? { unitId: unitFilter } : {},
       q
         ? {
             OR: [
@@ -53,8 +57,8 @@ export default async function ChangesPage({
       where,
       orderBy: { createdAt: 'desc' },
       include: {
-        client: { select: { firstName: true, lastName: true } },
-        unit: { select: { number: true } },
+        client: { select: { id: true, firstName: true, lastName: true } },
+        unit: { select: { id: true, number: true, building: true, floor: true } },
         items: { select: { kind: true, status: true, billing: true, cost: true, clientPrice: true } },
         _count: { select: { files: true } },
       },
@@ -66,8 +70,28 @@ export default async function ChangesPage({
     }),
   ])
 
-  const open = changes.filter((c) => !CHANGE_CLOSED_STATUSES.includes(c.status as ChangeStatus)).length
-  const filtered = !!(q || status || billing || sub)
+  const isOpen = (s: string) => !CHANGE_CLOSED_STATUSES.includes(s as ChangeStatus)
+  const open = changes.filter((c) => isOpen(c.status)).length
+  const filtered = !!(q || status || billing || sub || unitFilter)
+
+  // Grupowanie po lokalu. Lokale z otwartymi zmianami na górze, potem numer naturalnie;
+  // zmiany bez lokalu jako ostatnia grupa.
+  type Row = (typeof changes)[number]
+  const groupsMap = new Map<string, { unit: Row['unit']; rows: Row[] }>()
+  for (const c of changes) {
+    const key = c.unitId || ''
+    if (!groupsMap.has(key)) groupsMap.set(key, { unit: c.unit, rows: [] })
+    groupsMap.get(key)!.rows.push(c)
+  }
+  const groups = [...groupsMap.values()].sort((a, b) => {
+    if (!a.unit !== !b.unit) return a.unit ? -1 : 1
+    const ao = a.rows.some((r) => isOpen(r.status))
+    const bo = b.rows.some((r) => isOpen(r.status))
+    if (ao !== bo) return ao ? -1 : 1
+    return (a.unit?.number || '').localeCompare(b.unit?.number || '', 'pl', { numeric: true })
+  })
+  const unitCount = groups.filter((g) => g.unit).length
+
   const link = (p: Record<string, string>) => {
     const sp = new URLSearchParams(p)
     const s = sp.toString()
@@ -75,12 +99,13 @@ export default async function ChangesPage({
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Zmiany lokatorskie</h1>
           <p className="text-gray-500 text-sm mt-1">
-            {open} otwartych · {changes.length} {filtered ? 'znalezionych' : 'łącznie'}
+            {unitCount} {unitCount === 1 ? 'lokal' : unitCount >= 2 && unitCount <= 4 ? 'lokale' : 'lokali'} · {changes.length}{' '}
+            {pluralZmiana(changes.length)} · {open} w toku
           </p>
         </div>
         <Link
@@ -101,7 +126,7 @@ export default async function ChangesPage({
           type="text"
           name="q"
           defaultValue={q}
-          placeholder="Szukaj: numer, tytuł, opis, lokal, nazwisko..."
+          placeholder="Szukaj: numer lokalu, nazwisko, treść zmiany..."
           className="flex-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         {subcontractors.length > 0 && (
@@ -128,9 +153,9 @@ export default async function ChangesPage({
         )}
       </form>
 
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div className="flex gap-2 mb-5 flex-wrap">
         <FilterLink href="/zmiany" label="Wszystkie" active={!status && !billing} />
-        <FilterLink href={link({ status: 'OTWARTE' })} label="Otwarte" active={status === 'OTWARTE'} />
+        <FilterLink href={link({ status: 'OTWARTE' })} label="W toku" active={status === 'OTWARTE'} />
         <FilterLink href={link({ status: 'ZGLOSZONA' })} label="Zgłoszone" active={status === 'ZGLOSZONA'} />
         <FilterLink href={link({ status: 'W_WYCENIE' })} label="W wycenie" active={status === 'W_WYCENIE'} />
         <FilterLink href={link({ status: 'DO_AKCEPTACJI' })} label="Do akceptacji" active={status === 'DO_AKCEPTACJI'} />
@@ -140,65 +165,110 @@ export default async function ChangesPage({
         <FilterLink href={link({ billing: 'W_CENIE' })} label="W cenie lokalu" active={billing === 'W_CENIE'} />
       </div>
 
-      <div className="space-y-2">
-        {changes.length === 0 ? (
-          <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400">
-            {filtered ? 'Brak zmian spełniających kryteria' : 'Brak zmian lokatorskich — dodaj pierwszą'}
-          </div>
-        ) : (
-          changes.map((c) => {
-            const totals = changeTotals(c.items)
-            const bill = changeBillingSummary(c.items)
-            const kinds = [...new Set(c.items.map((i) => i.kind))]
-            const overdue =
-              c.deadline && c.deadline.getTime() < Date.now() && !['WYKONANA', 'ROZLICZONA', 'ODRZUCONA'].includes(c.status)
+      {groups.length === 0 ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400">
+          {filtered ? 'Brak zmian spełniających kryteria' : 'Brak zmian lokatorskich — dodaj pierwszą'}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {groups.map((g) => {
+            const clients = [
+              ...new Map(g.rows.filter((r) => r.client).map((r) => [r.client!.id, r.client!])).values(),
+            ]
+            const openCount = g.rows.filter((r) => isOpen(r.status)).length
+            const place = g.unit
+              ? [g.unit.building ? `bud. ${g.unit.building}` : null, g.unit.floor != null ? (g.unit.floor === 0 ? 'parter' : `${g.unit.floor} p.`) : null]
+                  .filter(Boolean)
+                  .join(' · ')
+              : ''
             return (
-              <Link
-                key={c.id}
-                href={`/zmiany/${c.id}`}
-                className="flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4 bg-white rounded-xl border border-gray-200 p-4 hover:border-blue-200 hover:shadow-sm transition-all"
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-mono text-gray-400">{c.number}</span>
-                    {kinds.map((k) => (
-                      <span key={k} className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700">
-                        {CHANGE_KIND_LABELS[k as ChangeKind] || k}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="font-medium text-gray-900 mt-1">{c.title}</p>
-                  <p className="text-sm text-gray-500 mt-0.5">
-                    {c.client ? `${c.client.firstName} ${c.client.lastName}` : '— bez klienta —'}
-                    {c.unit ? ` · lokal ${c.unit.number}` : ''}
-                    {c._count.files > 0 ? ` · ${c._count.files} zał.` : ''}
-                    {totals.cost > 0 ? ` · koszt ${fmtZl(totals.cost)}` : ''}
-                    {totals.clientTotal > 0 ? ` · dopłata klienta ${fmtZl(totals.clientTotal)}` : ''}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                  <div className="flex gap-2">
-                    {bill === 'W_CENIE' && (
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${BILLING_COLORS.W_CENIE}`}>W cenie lokalu</span>
-                    )}
-                    {bill === 'MIESZANA' && (
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${BILLING_COLORS.W_CENIE}`}>Częściowo w cenie</span>
-                    )}
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${CHANGE_STATUS_COLORS[c.status as ChangeStatus]}`}>
-                      {CHANGE_STATUS_LABELS[c.status as ChangeStatus] || c.status}
-                    </span>
-                  </div>
-                  {c.deadline && (
-                    <span className={`text-xs ${overdue ? 'text-red-600 font-medium' : 'text-gray-500'}`}>
-                      {overdue ? '⚠ ' : ''}termin: {formatDate(c.deadline)}
-                    </span>
+              <section key={g.unit?.id || 'none'} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                {/* Nagłówek grupy = lokal */}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 bg-gray-50 border-b border-gray-200">
+                  {g.unit ? (
+                    <Link href={`/units/${g.unit.id}`} prefetch={false} className="text-xl font-bold text-gray-900 hover:text-blue-600 tabular-nums">
+                      {g.unit.number}
+                    </Link>
+                  ) : (
+                    <span className="text-lg font-bold text-gray-500">Bez przypisanego lokalu</span>
                   )}
+                  <div className="min-w-0 text-sm text-gray-600">
+                    {clients.length > 0 ? (
+                      clients.map((c, i) => (
+                        <span key={c.id}>
+                          {i > 0 ? ', ' : ''}
+                          <Link href={`/clients/${c.id}`} prefetch={false} className="font-medium hover:text-blue-600">
+                            {c.firstName} {c.lastName}
+                          </Link>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-gray-400">bez klienta</span>
+                    )}
+                    {place ? <span className="text-gray-400"> · {place}</span> : null}
+                  </div>
+                  <div className="ml-auto flex items-center gap-3">
+                    <span className="text-xs text-gray-500 whitespace-nowrap">
+                      {g.rows.length} {pluralZmiana(g.rows.length)}
+                      {openCount > 0 ? <span className="text-amber-600 font-medium"> · {openCount} w toku</span> : ' · zakończone'}
+                    </span>
+                    {g.unit && (
+                      <Link
+                        href={`/zmiany/new?unitId=${g.unit.id}${clients.length === 1 ? `&clientId=${clients[0].id}` : ''}`}
+                        prefetch={false}
+                        className="text-sm text-blue-600 hover:text-blue-700 font-medium whitespace-nowrap"
+                      >
+                        + Zmiana
+                      </Link>
+                    )}
+                  </div>
                 </div>
-              </Link>
+
+                <ul className="divide-y divide-gray-100">
+                  {g.rows.map((c) => {
+                    const totals = changeTotals(c.items)
+                    const bill = changeBillingSummary(c.items)
+                    const kinds = [...new Set(c.items.map((i) => CHANGE_KIND_LABELS[i.kind as ChangeKind] || i.kind))]
+                    const overdue =
+                      c.deadline && c.deadline.getTime() < Date.now() && !['WYKONANA', 'ROZLICZONA', 'ODRZUCONA'].includes(c.status)
+                    return (
+                      <li key={c.id}>
+                        <Link href={`/zmiany/${c.id}`} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 px-4 py-3 hover:bg-gray-50 transition-colors">
+                          <div className="flex-1 min-w-0">
+                            <p className="font-medium text-gray-900">{c.title}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">
+                              <span className="font-mono">{c.number}</span>
+                              {kinds.length ? ` · ${kinds.join(', ')}` : ''}
+                              {c._count.files > 0 ? ` · ${c._count.files} zał.` : ''}
+                              {totals.cost > 0 ? ` · koszt ${fmtZl(totals.cost)}` : ''}
+                              {totals.clientTotal > 0 ? ` · klient ${fmtZl(totals.clientTotal)}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap sm:justify-end flex-shrink-0">
+                            {c.deadline && (
+                              <span className={`text-xs whitespace-nowrap ${overdue ? 'text-red-600 font-medium' : 'text-gray-500'}`}>
+                                {overdue ? '⚠ ' : ''}do {formatDate(c.deadline)}
+                              </span>
+                            )}
+                            {(bill === 'W_CENIE' || bill === 'MIESZANA') && (
+                              <span className={`px-2 py-0.5 rounded text-xs font-medium ${BILLING_COLORS.W_CENIE}`}>
+                                {bill === 'W_CENIE' ? 'W cenie lokalu' : 'Częściowo w cenie'}
+                              </span>
+                            )}
+                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${CHANGE_STATUS_COLORS[c.status as ChangeStatus]}`}>
+                              {CHANGE_STATUS_LABELS[c.status as ChangeStatus] || c.status}
+                            </span>
+                          </div>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
             )
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   )
 }

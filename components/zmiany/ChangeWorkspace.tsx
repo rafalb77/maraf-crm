@@ -448,7 +448,28 @@ function NewSubcontractor({ onCreated }: { onCreated: (id: string) => void }) {
 
 const MARKUP_KEY = 'zmiany.narzutPct'
 
-function ItemCard({ changeId, item, subs, vatRate }: { changeId: string; item: ItemRow; subs: SubOpt[]; vatRate: number }) {
+/**
+ * Pozycja zmiany jako wiersz rozwijanej listy. Zwinięta pokazuje to, co najważniejsze:
+ * ZAKRES zmiany (opis) dużą czcionką, pod nim wykonawcę i kwoty, po prawej status.
+ * Rozwinięta — pełną edycję. Stan formularza żyje w komponencie także po zwinięciu.
+ */
+function ItemCard({
+  changeId,
+  item,
+  index,
+  subs,
+  vatRate,
+  open,
+  onToggle,
+}: {
+  changeId: string
+  item: ItemRow
+  index: number
+  subs: SubOpt[]
+  vatRate: number
+  open: boolean
+  onToggle: () => void
+}) {
   const router = useRouter()
   const initial = {
     kind: item.kind,
@@ -516,165 +537,209 @@ function ItemCard({ changeId, item, subs, vatRate }: { changeId: string; item: I
     }
   }
 
+  const subName = subs.find((s) => s.id === form.subcontractorId)?.name
+  const desc = form.description.trim()
+  const fileCount = item.files.length
+
   return (
-    <div className="border border-gray-200 rounded-xl p-4 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={form.kind}
-          onChange={(e) => setForm({ ...form, kind: e.target.value })}
-          className="px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm font-medium bg-white"
-        >
-          {CHANGE_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {CHANGE_KIND_LABELS[k]}
-            </option>
-          ))}
-        </select>
-        <span className={`px-2 py-0.5 rounded text-xs font-medium ${ITEM_STATUS_COLORS[item.status as ItemStatus] || ''}`}>
-          {ITEM_STATUS_LABELS[item.status as ItemStatus] || item.status}
+    <div className={`border rounded-xl overflow-hidden transition-colors ${open ? 'border-blue-300' : 'border-gray-200'}`}>
+      {/* Wiersz zwinięty = podsumowanie pozycji */}
+      <button type="button" onClick={onToggle} aria-expanded={open} className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-gray-50">
+        <span className="mt-0.5 w-6 h-6 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold flex items-center justify-center flex-shrink-0">
+          {index + 1}
         </span>
-        {item.billing === 'W_CENIE' && (
-          <span className={`px-2 py-0.5 rounded text-xs font-medium ${BILLING_COLORS.W_CENIE}`}>W cenie lokalu</span>
-        )}
-        <button onClick={remove} className="ml-auto text-xs text-red-500 hover:text-red-700">
-          Usuń pozycję
-        </button>
-      </div>
-
-      <textarea
-        rows={2}
-        value={form.description}
-        onChange={(e) => setForm({ ...form, description: e.target.value })}
-        placeholder="Szczegóły dla wykonawcy tej branży (np. 3 gniazda podwójne na ścianie TV, wys. 110 cm)"
-        className={inputCls}
-      />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="sm:col-span-2 lg:col-span-1">
-          <label className="block text-xs text-gray-500 mb-1">Wykonawca</label>
-          <select
-            value={form.subcontractorId}
-            onChange={(e) => setForm({ ...form, subcontractorId: e.target.value })}
-            className={`${inputCls} bg-white`}
-          >
-            <option value="">— nieprzypisany —</option>
-            {subs.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <NewSubcontractor onCreated={(id) => setForm((f) => ({ ...f, subcontractorId: id }))} />
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">Rozliczenie</label>
-          <select
-            value={form.billing}
-            onChange={(e) => setForm({ ...form, billing: e.target.value })}
-            className={`${inputCls} bg-white`}
-          >
-            <option value="PLATNA">Płatna (dopłata klienta)</option>
-            <option value="W_CENIE">W cenie lokalu (gratis)</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">Koszt wykonawcy (zł netto)</label>
-          <input
-            inputMode="decimal"
-            value={form.cost}
-            onChange={(e) => setForm({ ...form, cost: e.target.value })}
-            placeholder="—"
-            className={`${inputCls} tabular-nums`}
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">Cena dla klienta (zł brutto)</label>
-          <input
-            inputMode="decimal"
-            value={free ? '' : form.clientPrice}
-            onChange={(e) => setForm({ ...form, clientPrice: e.target.value })}
-            placeholder={free ? '0 — w cenie lokalu' : '—'}
-            disabled={free}
-            className={`${inputCls} tabular-nums disabled:bg-gray-50 disabled:text-gray-400`}
-          />
-        </div>
-      </div>
-
-      {!free && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg">
-          <span className="text-xs text-gray-500">Narzut na koszt</span>
-          <input
-            inputMode="decimal"
-            value={markup}
-            onChange={(e) => setMarkup(e.target.value)}
-            placeholder="np. 100"
-            className="w-20 px-2 py-1 border border-gray-300 rounded text-sm tabular-nums bg-white"
-          />
-          <span className="text-xs text-gray-500">%</span>
-          <button
-            type="button"
-            onClick={applyMarkup}
-            disabled={costNum == null || parseNum(markup) == null}
-            className="px-2.5 py-1 border border-blue-200 text-blue-700 bg-blue-50 rounded text-xs font-medium hover:bg-blue-100 disabled:opacity-50"
-            title={`Cena dla klienta = koszt × (1 + narzut) + VAT ${vatRate}%`}
-          >
-            Wylicz cenę dla klienta
-          </button>
-          <span className="ml-auto text-xs text-gray-600 tabular-nums">
-            {margin != null ? (
-              <>
-                Marża:{' '}
-                <b className={margin < 0 ? 'text-red-600' : 'text-green-700'}>
-                  {fmtZl(Math.round(margin * 100) / 100)} netto{marginPct != null ? ` (${marginPct}%)` : ''}
-                </b>
-              </>
-            ) : costNum == null ? (
-              'Wpisz koszt wykonawcy, żeby policzyć narzut'
-            ) : (
-              'Cena dla klienta nieustawiona'
-            )}
+        <span className="flex-1 min-w-0">
+          <span className="block text-[11px] font-semibold uppercase text-gray-500" style={{ letterSpacing: '.06em' }}>
+            {CHANGE_KIND_LABELS[form.kind as ChangeKind] || form.kind}
           </span>
-        </div>
-      )}
+          {desc ? (
+            <span className={`block text-[15px] leading-snug font-medium text-gray-900 mt-0.5 whitespace-pre-wrap ${open ? '' : 'line-clamp-2'}`}>{desc}</span>
+          ) : (
+            <span className="block text-sm text-amber-600 mt-0.5">Brak opisu zakresu — rozwiń i uzupełnij</span>
+          )}
+          <span className="block text-xs text-gray-500 mt-1">
+            {subName ? subName : <span className="text-amber-600">bez wykonawcy</span>}
+            {costNum != null ? ` · koszt ${fmtZl(costNum)}` : ''}
+            {free ? '' : priceNum != null ? ` · klient ${fmtZl(priceNum)}` : ' · cena dla klienta nieustawiona'}
+            {fileCount > 0 ? ` · ${fileCount} zał.` : ''}
+            {dirty ? <span className="text-amber-600 font-medium"> · niezapisane zmiany</span> : null}
+          </span>
+        </span>
+        <span className="flex flex-col items-end gap-1 flex-shrink-0">
+          <span className={`px-2 py-0.5 rounded text-xs font-medium ${ITEM_STATUS_COLORS[item.status as ItemStatus] || ''}`}>
+            {ITEM_STATUS_LABELS[item.status as ItemStatus] || item.status}
+          </span>
+          {item.billing === 'W_CENIE' && (
+            <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${BILLING_COLORS.W_CENIE}`}>W cenie lokalu</span>
+          )}
+        </span>
+        <svg className={`w-4 h-4 mt-1 text-gray-400 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
 
-      {(item.contractorNote || item.contractorDueAt) && (
-        <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700">
-          <span className="text-xs font-medium text-gray-500">Odpowiedź wykonawcy: </span>
-          {item.contractorDueAt && <span>termin {formatDate(item.contractorDueAt)}. </span>}
-          {item.contractorNote && <span className="whitespace-pre-wrap">{item.contractorNote}</span>}
-        </div>
-      )}
-
-      <div>
-        <p className="text-xs text-gray-500 mb-1">Pliki tylko dla tej pozycji (widzi je wyłącznie jej wykonawca)</p>
-        <ChangeFiles changeId={changeId} itemId={item.id} files={item.files} compact />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <label className="text-xs text-gray-500">Status pozycji</label>
-        <select
-          value={form.status}
-          onChange={(e) => setForm({ ...form, status: e.target.value })}
-          className="px-2 py-1 border border-gray-300 rounded text-xs bg-white"
-        >
-          {ITEM_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {ITEM_STATUS_LABELS[s]}
-            </option>
-          ))}
-        </select>
-        {error && <span className="text-xs text-red-500">{error}</span>}
-        {dirty && (
-          <div className="ml-auto flex gap-2">
-            <button onClick={() => setForm(initial)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-600">
-              Cofnij
-            </button>
-            <button onClick={save} disabled={saving} className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">
-              {saving ? 'Zapisuję…' : 'Zapisz pozycję'}
-            </button>
+      {open && (
+        <div className="px-4 pb-4 pt-3 border-t border-gray-100 space-y-4">
+          {/* 1. Zakres — najważniejsze pole */}
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Zakres zmiany — co dokładnie ma zrobić wykonawca</label>
+            <textarea
+              rows={4}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="np. 3 gniazda podwójne na ścianie TV, wys. 110 cm; przesunąć włącznik przy drzwiach o 40 cm w lewo"
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-[15px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
           </div>
-        )}
-      </div>
+
+          {/* 2. Kto */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Branża</label>
+              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className={`${inputCls} bg-white`}>
+                {CHANGE_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {CHANGE_KIND_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Wykonawca</label>
+              <select
+                value={form.subcontractorId}
+                onChange={(e) => setForm({ ...form, subcontractorId: e.target.value })}
+                className={`${inputCls} bg-white`}
+              >
+                <option value="">— nieprzypisany —</option>
+                {subs.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <NewSubcontractor onCreated={(id) => setForm((f) => ({ ...f, subcontractorId: id }))} />
+            </div>
+          </div>
+
+          {/* 3. Pieniądze */}
+          <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Rozliczenie</label>
+                <select value={form.billing} onChange={(e) => setForm({ ...form, billing: e.target.value })} className={`${inputCls} bg-white`}>
+                  <option value="PLATNA">Płatna (dopłata klienta)</option>
+                  <option value="W_CENIE">W cenie lokalu (gratis)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Koszt wykonawcy (zł netto)</label>
+                <input
+                  inputMode="decimal"
+                  value={form.cost}
+                  onChange={(e) => setForm({ ...form, cost: e.target.value })}
+                  placeholder="—"
+                  className={`${inputCls} bg-white tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Cena dla klienta (zł brutto)</label>
+                <input
+                  inputMode="decimal"
+                  value={free ? '' : form.clientPrice}
+                  onChange={(e) => setForm({ ...form, clientPrice: e.target.value })}
+                  placeholder={free ? '0 — w cenie lokalu' : '—'}
+                  disabled={free}
+                  className={`${inputCls} bg-white tabular-nums disabled:text-gray-400`}
+                />
+              </div>
+            </div>
+            {!free && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="text-xs text-gray-500">Narzut na koszt</span>
+                <input
+                  inputMode="decimal"
+                  value={markup}
+                  onChange={(e) => setMarkup(e.target.value)}
+                  placeholder="np. 100"
+                  className="w-20 px-2 py-1 border border-gray-300 rounded text-sm tabular-nums bg-white"
+                />
+                <span className="text-xs text-gray-500">%</span>
+                <button
+                  type="button"
+                  onClick={applyMarkup}
+                  disabled={costNum == null || parseNum(markup) == null}
+                  className="px-2.5 py-1 border border-blue-200 text-blue-700 bg-blue-50 rounded text-xs font-medium hover:bg-blue-100 disabled:opacity-50"
+                  title={`Cena dla klienta = koszt × (1 + narzut) + VAT ${vatRate}%`}
+                >
+                  Wylicz cenę dla klienta
+                </button>
+                <span className="ml-auto text-xs text-gray-600 tabular-nums">
+                  {margin != null ? (
+                    <>
+                      Marża:{' '}
+                      <b className={margin < 0 ? 'text-red-600' : 'text-green-700'}>
+                        {fmtZl(Math.round(margin * 100) / 100)} netto{marginPct != null ? ` (${marginPct}%)` : ''}
+                      </b>
+                    </>
+                  ) : costNum == null ? (
+                    'Wpisz koszt wykonawcy, żeby policzyć narzut'
+                  ) : (
+                    'Cena dla klienta nieustawiona'
+                  )}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {(item.contractorNote || item.contractorDueAt) && (
+            <div className="px-3 py-2 bg-blue-50 border border-blue-100 rounded-lg text-sm text-gray-700">
+              <span className="text-xs font-semibold text-gray-600">Odpowiedź wykonawcy: </span>
+              {item.contractorDueAt && <span>termin {formatDate(item.contractorDueAt)}. </span>}
+              {item.contractorNote && <span className="whitespace-pre-wrap">{item.contractorNote}</span>}
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs text-gray-500 mb-1">Pliki tylko dla tej pozycji (widzi je wyłącznie jej wykonawca)</p>
+            <ChangeFiles changeId={changeId} itemId={item.id} files={item.files} compact />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100">
+            <label className="text-xs text-gray-500">Status pozycji</label>
+            <select
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+              className="px-2 py-1 border border-gray-300 rounded text-xs bg-white"
+            >
+              {ITEM_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {ITEM_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+            <button type="button" onClick={remove} className="text-xs text-red-500 hover:text-red-700 ml-2">
+              Usuń pozycję
+            </button>
+            {error && <span className="text-xs text-red-500">{error}</span>}
+            <div className="ml-auto flex gap-2">
+              {dirty && (
+                <button type="button" onClick={() => setForm(initial)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-600">
+                  Cofnij
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving || !dirty}
+                className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-40"
+              >
+                {saving ? 'Zapisuję…' : dirty ? 'Zapisz pozycję' : 'Zapisano'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -695,11 +760,20 @@ export function ChangeItems({
   const router = useRouter()
   const [kind, setKind] = useState<ChangeKind>('INNE')
   const [adding, setAdding] = useState(false)
+  // Otwarte pozycje trzymamy tutaj (nie w ItemCard) — karta przemontowuje się po zapisie.
+  // Na start: jedyna pozycja otwarta, przy kilku wszystkie zwinięte (czytelna lista).
+  const [openIds, setOpenIds] = useState<string[]>(() => (items.length === 1 ? [items[0].id] : []))
+  const allOpen = items.length > 0 && items.every((i) => openIds.includes(i.id))
+
+  function toggle(id: string) {
+    setOpenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
 
   async function add() {
     setAdding(true)
     try {
-      await call(`/api/zmiany/${changeId}/items`, 'POST', { kind, billing: defaultBilling })
+      const created = await call(`/api/zmiany/${changeId}/items`, 'POST', { kind, billing: defaultBilling })
+      if (created?.id) setOpenIds((prev) => [...prev, created.id])
       router.refresh()
     } catch (e: any) {
       alert(e?.message || 'Błąd')
@@ -709,13 +783,33 @@ export function ChangeItems({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {items.length === 0 && <p className="text-gray-400 text-sm">Brak pozycji — dodaj branżę poniżej.</p>}
-      {items.map((i) => (
+      {items.length > 1 && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setOpenIds(allOpen ? [] : items.map((i) => i.id))}
+            className="text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            {allOpen ? 'Zwiń wszystkie' : 'Rozwiń wszystkie'}
+          </button>
+        </div>
+      )}
+      {items.map((i, idx) => (
         // key z updatedAt: po zapisie/odpowiedzi wykonawcy karta dostaje świeży stan formularza
-        <ItemCard key={`${i.id}:${i.updatedAt}`} changeId={changeId} item={i} subs={subs} vatRate={vatRate} />
+        <ItemCard
+          key={`${i.id}:${i.updatedAt}`}
+          changeId={changeId}
+          item={i}
+          index={idx}
+          subs={subs}
+          vatRate={vatRate}
+          open={openIds.includes(i.id)}
+          onToggle={() => toggle(i.id)}
+        />
       ))}
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 pt-2">
         <select value={kind} onChange={(e) => setKind(e.target.value as ChangeKind)} className="px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm bg-white">
           {CHANGE_KINDS.map((k) => (
             <option key={k} value={k}>

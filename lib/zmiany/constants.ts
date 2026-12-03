@@ -161,6 +161,15 @@ export function changeBillingSummary(items: { billing: string }[]): 'PLATNA' | '
   return 'MIESZANA'
 }
 
+/** 1 zmiana / 2 zmiany / 5 zmian */
+export function pluralZmiana(n: number): string {
+  if (n === 1) return 'zmiana'
+  const m10 = n % 10
+  const m100 = n % 100
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'zmiany'
+  return 'zmian'
+}
+
 export function fmtZl(n: number | null | undefined): string {
   if (n == null) return '—'
   return new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n) + ' zł'

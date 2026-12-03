@@ -15,6 +15,8 @@ import { DeleteUnitButton } from '@/components/units/DeleteUnitButton'
 import { UnitEscrowSubaccount } from '@/components/units/UnitEscrowSubaccount'
 import { ReserveForClientModal } from '@/components/units/ReserveForClientModal'
 import { PromoteReservationButton } from '@/components/clients/PromoteReservationButton'
+import { UnitChangesPanel } from '@/components/zmiany/UnitChangesPanel'
+import { CHANGE_CLOSED_STATUSES, type ChangeStatus } from '@/lib/zmiany/constants'
 
 export default async function UnitDetailPage({ params }: { params: { id: string } }) {
   const unit = await prisma.unit.findUnique({
@@ -84,6 +86,23 @@ export default async function UnitDetailPage({ params }: { params: { id: string 
       })
     : []
 
+  // Zmiany lokatorskie tego lokalu — znacznik w nagłówku + panel z rozpisanymi pozycjami.
+  const unitChanges = await prisma.unitChange.findMany({
+    where: { unitId: unit.id },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true, number: true, title: true, status: true, deadline: true, createdAt: true,
+      client: { select: { id: true, firstName: true, lastName: true } },
+      items: {
+        orderBy: { position: 'asc' },
+        select: { id: true, kind: true, description: true, status: true, billing: true, subcontractor: { select: { name: true } } },
+      },
+    },
+  })
+  // „+ Nowa zmiana" podstawia klienta tylko gdy lokal ma jednego faktycznego nabywcę
+  const activeHolders = holders.filter((h) => !h.stale)
+  const openUnitChanges = unitChanges.filter((c) => !CHANGE_CLOSED_STATUSES.includes(c.status as ChangeStatus)).length
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-6">
@@ -98,6 +117,16 @@ export default async function UnitDetailPage({ params }: { params: { id: string 
             <span className={`px-2 py-0.5 rounded text-sm font-medium ${UNIT_STATUS_COLORS[unit.status as UnitStatus]}`}>
               {UNIT_STATUS_LABELS[unit.status as UnitStatus]}
             </span>
+            {unitChanges.length > 0 && (
+              <a
+                href="#zmiany-lokatorskie"
+                className={`px-2 py-0.5 rounded text-sm font-medium ${openUnitChanges > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}
+                title="Ten lokal ma zmiany lokatorskie — kliknij, żeby zobaczyć"
+              >
+                ✎ Zmiany lokatorskie: {unitChanges.length}
+                {openUnitChanges > 0 ? ` (w toku: ${openUnitChanges})` : ''}
+              </a>
+            )}
           </div>
           <p className="text-gray-500 text-sm mt-1">{UNIT_TYPE_LABELS[unit.type as UnitType]}</p>
         </div>
@@ -169,6 +198,9 @@ export default async function UnitDetailPage({ params }: { params: { id: string 
               </div>
             )}
           </div>
+
+          {/* Zmiany lokatorskie — zaraz pod danymi lokalu, żeby było widać „standard czy zmieniony" */}
+          <UnitChangesPanel unitId={unit.id} clientId={activeHolders.length === 1 ? activeHolders[0].client.id : null} changes={unitChanges} />
 
           {/* Karta lokalu (PDF) */}
           <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6">

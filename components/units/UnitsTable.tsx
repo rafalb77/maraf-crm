@@ -21,6 +21,8 @@ export type UnitRow = {
   priceGross: number
   vatRate: number
   status: string
+  /** Zmiany lokatorskie lokalu (null = brak, lokal w standardzie) */
+  changes?: { total: number; open: number } | null
   clientUnits: { clientId: string; client: { firstName: string; lastName: string } }[]
 }
 
@@ -28,7 +30,7 @@ type ColumnKey =
   | 'number' | 'type' | 'rooms' | 'floor' | 'area'
   | 'pricePerSqmNet' | 'pricePerSqmGross'
   | 'priceNet' | 'priceGross' | 'vatRate'
-  | 'status' | 'client'
+  | 'status' | 'changes' | 'client'
 
 type Column = {
   key: ColumnKey
@@ -51,6 +53,7 @@ const COLUMNS: Column[] = [
   { key: 'priceGross',       label: 'Cena brutto',       align: 'right', sortable: true, summable: true,  defaultVisible: true },
   { key: 'vatRate',          label: 'VAT',               align: 'right', sortable: true, summable: false, defaultVisible: false },
   { key: 'status',           label: 'Status',            align: 'left',  sortable: true, summable: false, defaultVisible: true },
+  { key: 'changes',          label: 'Zmiany lok.',       align: 'left',  sortable: true, summable: false, defaultVisible: true },
   { key: 'client',           label: 'Klient',            align: 'left',  sortable: false, summable: false, defaultVisible: true },
 ]
 
@@ -258,6 +261,12 @@ export function UnitsTable({ units }: { units: UnitRow[] }) {
                   </span>
                   <span className="font-medium text-gray-900 flex-shrink-0">{formatCurrency(unit.priceGross)}</span>
                 </div>
+                {unit.changes && (
+                  <p className={`mt-1 text-xs font-medium ${unit.changes.open > 0 ? 'text-amber-600' : 'text-gray-500'}`}>
+                    ✎ zmiany lokatorskie: {unit.changes.total}
+                    {unit.changes.open > 0 ? ` (w toku: ${unit.changes.open})` : ''}
+                  </p>
+                )}
               </li>
             ))
           )}
@@ -341,6 +350,7 @@ function getSortValue(u: UnitRow, key: ColumnKey): string | number | null {
     case 'priceGross': return u.priceGross
     case 'vatRate': return u.vatRate
     case 'status': return UNIT_STATUS_LABELS[u.status as UnitStatus] || u.status
+    case 'changes': return u.changes?.total ?? 0
     case 'client': return u.clientUnits[0]
       ? `${u.clientUnits[0].client.lastName} ${u.clientUnits[0].client.firstName}`
       : ''
@@ -360,6 +370,7 @@ function exportValue(u: UnitRow, key: ColumnKey): string | number {
     case 'priceGross': return u.priceGross
     case 'vatRate': return u.vatRate
     case 'status': return UNIT_STATUS_LABELS[u.status as UnitStatus] || u.status
+    case 'changes': return u.changes ? `${u.changes.total}${u.changes.open > 0 ? ` (w toku: ${u.changes.open})` : ''}` : ''
     case 'client': return u.clientUnits.map((cu) => `${cu.client.firstName} ${cu.client.lastName}`).join(', ')
   }
 }
@@ -381,6 +392,18 @@ function renderCell(u: UnitRow, key: ColumnKey) {
         {UNIT_STATUS_LABELS[u.status as UnitStatus]}
       </span>
     )
+    case 'changes': return u.changes ? (
+      <Link
+        href={`/zmiany?unit=${u.id}`}
+        prefetch={false}
+        onClick={(e) => e.stopPropagation()}
+        title={u.changes.open > 0 ? `Zmiany lokatorskie: ${u.changes.total}, w toku: ${u.changes.open}` : `Zmiany lokatorskie: ${u.changes.total} (zakończone)`}
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${u.changes.open > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}
+      >
+        ✎ {u.changes.total}
+        {u.changes.open > 0 ? ' w toku' : ''}
+      </Link>
+    ) : <span className="text-gray-400">—</span>
     case 'client': return u.clientUnits.length > 0 ? (
       <span className="space-x-1">
         {u.clientUnits.map((cu) => (

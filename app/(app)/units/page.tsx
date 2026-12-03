@@ -94,13 +94,24 @@ export default async function UnitsPage({
     rooms: parseNum(searchParams.rooms),
     floor: parseNum(searchParams.floor),
   }
-  const [units, filterOptions, allByStatus] = await Promise.all([
+  const [units, filterOptions, allByStatus, changeCounts] = await Promise.all([
     getUnits(filters),
     getFilterOptions(),
     // Liczniki kafli: pełna pula per status (niezależnie od aktywnych filtrów),
     // inaczej po kliknięciu kafla pozostałe spadałyby do zera.
     prisma.unit.groupBy({ by: ['status'], _count: true }),
+    // Znacznik „zmiany lokatorskie" na liście: ile zmian ma lokal i ile z nich w toku.
+    prisma.unitChange.groupBy({ by: ['unitId', 'status'], where: { unitId: { not: null } }, _count: true }),
   ])
+
+  const changesByUnit = new Map<string, { total: number; open: number }>()
+  for (const row of changeCounts) {
+    if (!row.unitId) continue
+    const cur = changesByUnit.get(row.unitId) || { total: 0, open: 0 }
+    cur.total += row._count
+    if (row.status !== 'ROZLICZONA' && row.status !== 'ODRZUCONA') cur.open += row._count
+    changesByUnit.set(row.unitId, cur)
+  }
 
   const statsByStatus = Object.fromEntries(allByStatus.map((s) => [s.status, s._count])) as Record<string, number>
 
@@ -167,6 +178,7 @@ export default async function UnitsPage({
         priceGross: u.priceGross,
         vatRate: u.vatRate,
         status: u.status,
+        changes: changesByUnit.get(u.id) || null,
         clientUnits: u.clientUnits.map((cu) => ({
           clientId: cu.clientId,
           client: { firstName: cu.client.firstName, lastName: cu.client.lastName },

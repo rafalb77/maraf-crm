@@ -100,12 +100,35 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
             <span>/</span>
             <span className="font-mono text-xs">{change.number}</span>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-gray-900">{change.title}</h1>
-            {bill === 'W_CENIE' && <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-green-100 text-green-700">W cenie lokalu</span>}
-            {bill === 'MIESZANA' && <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-green-100 text-green-700">Częściowo w cenie lokalu</span>}
+          {/* Najważniejsze: KTÓREGO LOKALU dotyczy zmiana — tytuł jest drugorzędny */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold text-gray-900">
+              {change.unit ? (
+                <>
+                  <span className="text-gray-500 font-semibold">Lokal </span>
+                  <Link href={`/units/${change.unit.id}`} className="hover:text-blue-600">
+                    {change.unit.number}
+                  </Link>
+                </>
+              ) : (
+                'Zmiana bez lokalu'
+              )}
+            </h1>
+            {bill === 'W_CENIE' && <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">W cenie lokalu</span>}
+            {bill === 'MIESZANA' && <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">Częściowo w cenie lokalu</span>}
           </div>
-          <p className="text-gray-500 text-sm mt-1">Utworzono: {formatDateTime(change.createdAt)}</p>
+          <p className="text-base font-medium text-gray-700 mt-1">{change.title}</p>
+          <p className="text-gray-500 text-sm mt-1">
+            {change.client ? (
+              <>
+                <Link href={`/clients/${change.client.id}`} className="text-blue-600 hover:text-blue-700 font-medium">
+                  {change.client.firstName} {change.client.lastName}
+                </Link>
+                {' · '}
+              </>
+            ) : null}
+            utworzono {formatDateTime(change.createdAt)}
+          </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           <ChangeStatusChanger changeId={change.id} status={change.status as ChangeStatus} />
@@ -116,7 +139,7 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Lewa (szeroka): opis + pozycje + historia */}
         <div className="lg:col-span-2 space-y-6">
-          <Panel title="Opis zmian">
+          <Panel title="Opis ogólny (widzą go wszyscy wykonawcy)">
             <ChangeHeaderEditor
               changeId={change.id}
               title={change.title}
@@ -125,7 +148,7 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
             />
           </Panel>
 
-          <Panel title={`Pozycje wg branż (${items.length})`}>
+          <Panel title={`Zmiany do wykonania (${items.length})`}>
             <ChangeItems
               changeId={change.id}
               items={items}
