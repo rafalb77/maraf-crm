@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { formatDate, formatDateTime } from '@/lib/utils'
 import {
@@ -15,6 +15,7 @@ import {
   ITEM_STATUS_COLORS,
   ITEM_STATUS_LABELS,
   fmtZl,
+  parseNum,
   type ChangeKind,
   type ChangeStatus,
   type ItemStatus,
@@ -361,7 +362,93 @@ export function ChangeFiles({
 // Pozycje (branże)
 // ---------------------------------------------------------------------------
 
-function ItemCard({ changeId, item, subs }: { changeId: string; item: ItemRow; subs: SubOpt[] }) {
+/** „+ Nowy wykonawca" pod polem wyboru — dodaje do wspólnego rejestru i od razu wybiera na pozycji. */
+function NewSubcontractor({ onCreated }: { onCreated: (id: string) => void }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({ name: '', email: '', phone: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [info, setInfo] = useState('')
+
+  async function create() {
+    setBusy(true)
+    setError('')
+    try {
+      const j = await call('/api/zmiany/wykonawcy', 'POST', form)
+      onCreated(j.id)
+      setInfo(j.existed ? `„${j.name}” był już w rejestrze — wybrano go.` : `Dodano „${j.name}”.`)
+      setForm({ name: '', email: '', phone: '' })
+      setOpen(false)
+      router.refresh()
+    } catch (e: any) {
+      setError(e?.message || 'Błąd')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-1">
+        <button
+          type="button"
+          onClick={() => {
+            setInfo('')
+            setOpen(true)
+          }}
+          className="text-xs text-blue-600 hover:text-blue-700 font-medium"
+        >
+          + Nowy wykonawca
+        </button>
+        {info && <p className="text-[11px] text-green-600 mt-0.5">{info} Kliknij „Zapisz pozycję”.</p>}
+      </div>
+    )
+  }
+  return (
+    <div className="mt-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg space-y-2">
+      <input
+        autoFocus
+        value={form.name}
+        onChange={(e) => setForm({ ...form, name: e.target.value })}
+        placeholder="Nazwa firmy *"
+        className={inputCls}
+      />
+      <input
+        type="email"
+        value={form.email}
+        onChange={(e) => setForm({ ...form, email: e.target.value })}
+        placeholder="E-mail (na niego idzie link do wyceny)"
+        className={inputCls}
+      />
+      <input
+        type="tel"
+        value={form.phone}
+        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+        placeholder="Telefon"
+        className={inputCls}
+      />
+      {error && <p className="text-xs text-red-500">{error}</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={create}
+          disabled={busy || !form.name.trim()}
+          className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium disabled:opacity-50"
+        >
+          {busy ? 'Dodaję…' : 'Dodaj wykonawcę'}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs text-gray-600">
+          Anuluj
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const MARKUP_KEY = 'zmiany.narzutPct'
+
+function ItemCard({ changeId, item, subs, vatRate }: { changeId: string; item: ItemRow; subs: SubOpt[]; vatRate: number }) {
   const router = useRouter()
   const initial = {
     kind: item.kind,
@@ -377,6 +464,30 @@ function ItemCard({ changeId, item, subs }: { changeId: string; item: ItemRow; s
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const free = form.billing === 'W_CENIE'
+
+  // Narzut: cena klienta = koszt wykonawcy × (1 + narzut%) + VAT. Ostatnio użyty % pamięta przeglądarka.
+  const [markup, setMarkup] = useState('')
+  useEffect(() => {
+    try {
+      setMarkup(localStorage.getItem(MARKUP_KEY) || '')
+    } catch {}
+  }, [])
+  const costNum = parseNum(form.cost)
+  const priceNum = free ? null : parseNum(form.clientPrice)
+  const priceNet = priceNum != null ? priceNum / (1 + vatRate / 100) : null
+  const margin = priceNet != null && costNum != null ? priceNet - costNum : null
+  const marginPct = margin != null && costNum ? Math.round((margin / costNum) * 100) : null
+
+  function applyMarkup() {
+    const m = parseNum(markup)
+    if (costNum == null || m == null) return
+    try {
+      localStorage.setItem(MARKUP_KEY, markup)
+    } catch {}
+    // zaokrąglenie do pełnych złotych — cena dla klienta ma być „okrągła"
+    const gross = Math.round(costNum * (1 + m / 100) * (1 + vatRate / 100))
+    setForm((f) => ({ ...f, clientPrice: String(gross) }))
+  }
 
   async function save() {
     setSaving(true)
@@ -453,6 +564,7 @@ function ItemCard({ changeId, item, subs }: { changeId: string; item: ItemRow; s
               </option>
             ))}
           </select>
+          <NewSubcontractor onCreated={(id) => setForm((f) => ({ ...f, subcontractorId: id }))} />
         </div>
         <div>
           <label className="block text-xs text-gray-500 mb-1">Rozliczenie</label>
@@ -487,6 +599,43 @@ function ItemCard({ changeId, item, subs }: { changeId: string; item: ItemRow; s
           />
         </div>
       </div>
+
+      {!free && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg">
+          <span className="text-xs text-gray-500">Narzut na koszt</span>
+          <input
+            inputMode="decimal"
+            value={markup}
+            onChange={(e) => setMarkup(e.target.value)}
+            placeholder="np. 100"
+            className="w-20 px-2 py-1 border border-gray-300 rounded text-sm tabular-nums bg-white"
+          />
+          <span className="text-xs text-gray-500">%</span>
+          <button
+            type="button"
+            onClick={applyMarkup}
+            disabled={costNum == null || parseNum(markup) == null}
+            className="px-2.5 py-1 border border-blue-200 text-blue-700 bg-blue-50 rounded text-xs font-medium hover:bg-blue-100 disabled:opacity-50"
+            title={`Cena dla klienta = koszt × (1 + narzut) + VAT ${vatRate}%`}
+          >
+            Wylicz cenę dla klienta
+          </button>
+          <span className="ml-auto text-xs text-gray-600 tabular-nums">
+            {margin != null ? (
+              <>
+                Marża:{' '}
+                <b className={margin < 0 ? 'text-red-600' : 'text-green-700'}>
+                  {fmtZl(Math.round(margin * 100) / 100)} netto{marginPct != null ? ` (${marginPct}%)` : ''}
+                </b>
+              </>
+            ) : costNum == null ? (
+              'Wpisz koszt wykonawcy, żeby policzyć narzut'
+            ) : (
+              'Cena dla klienta nieustawiona'
+            )}
+          </span>
+        </div>
+      )}
 
       {(item.contractorNote || item.contractorDueAt) && (
         <div className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700">
@@ -535,11 +684,13 @@ export function ChangeItems({
   items,
   subs,
   defaultBilling,
+  vatRate,
 }: {
   changeId: string
   items: ItemRow[]
   subs: SubOpt[]
   defaultBilling: string
+  vatRate: number
 }) {
   const router = useRouter()
   const [kind, setKind] = useState<ChangeKind>('INNE')
@@ -562,7 +713,7 @@ export function ChangeItems({
       {items.length === 0 && <p className="text-gray-400 text-sm">Brak pozycji — dodaj branżę poniżej.</p>}
       {items.map((i) => (
         // key z updatedAt: po zapisie/odpowiedzi wykonawcy karta dostaje świeży stan formularza
-        <ItemCard key={`${i.id}:${i.updatedAt}`} changeId={changeId} item={i} subs={subs} />
+        <ItemCard key={`${i.id}:${i.updatedAt}`} changeId={changeId} item={i} subs={subs} vatRate={vatRate} />
       ))}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <select value={kind} onChange={(e) => setKind(e.target.value as ChangeKind)} className="px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm bg-white">

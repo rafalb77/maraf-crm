@@ -20,13 +20,14 @@ Wejścia: zakładka `/zmiany` (lista z filtrami: status, wykonawca, „w cenie l
   - Pula jest per KLIENT, nie per umowa/lokal — świadome uproszczenie (klient z dwoma lokalami ma jedną pulę).
 - **Wykonawca nie widzi**: danych klienta, rozliczenia (płatna/gratis), ceny dla klienta, pozycji i plików innych wykonawców. Widzi: numer zmiany, lokal (numer/budynek/piętro), tytuł, opis, pliki ogólne + pliki swoich pozycji.
 - **Jeden aktualny link na (zmiana, wykonawca)** — „Wyślij ponownie" zamyka poprzedni (`ZAMKNIETY`). Link obejmuje pozycje dynamicznie (wszystkie pozycje zmiany przypisane do wykonawcy), więc dopisana później pozycja jest widoczna pod starym linkiem. Token: sha256 w bazie, ważny 90 dni (`CHANGE_TOKEN_DAYS`); pełny URL widać tylko raz po utworzeniu.
-- **Kwoty**: koszt wykonawcy w **netto**, cena dla klienta w **brutto**, wpisywana ręcznie (bez automatycznego narzutu — do dodania, patrz „Otwarte").
+- **Kwoty**: koszt wykonawcy w **netto**, cena dla klienta w **brutto** — dwa NIEZALEŻNE pola na każdej pozycji (klient nie płaci „po kosztach"). Cenę wpisuje się ręcznie albo przyciskiem „Wylicz cenę dla klienta": koszt × (1 + narzut %) + VAT, zaokrąglone do pełnych złotych; ostatnio użyty narzut pamięta przeglądarka (localStorage `zmiany.narzutPct`), nie baza. Marża (netto) widoczna na pozycji i w panelu „Rozliczenie". **VAT zmiany = `Unit.vatRate` lokalu** (bez lokalu 8%) — założenie, że zmiana jest częścią dostawy lokalu.
 - **Automaty statusów** (reszta ręcznie z dropdownu):
   - pierwsza wysyłka: zmiana `ZGLOSZONA → W_WYCENIE`, pozycje `NOWA → WYSLANA`;
   - przejście na `ZLECONA` ustawia `acceptedAt` (akceptacja klienta);
   - wykonawca oznaczył wszystkie wykonalne pozycje zleconej zmiany jako wykonane → zmiana `WYKONANA`;
   - po `ZLECONA` wykonawca nie może już zmienić wyceny przez link.
 - **Pliki**: `public/uploads/zmiany/<changeId>/`, walidacja po rozszerzeniu (DWG/DXF nie mają wiarygodnego MIME), 25 MB. `source`: `KLIENT` | `WEWNETRZNY` | `WYKONAWCA`. Wewnątrz CRM serwuje catch-all `/uploads` (sesja), wykonawcy — `/api/public/zmiany/[token]/file/[id]` (PDF/zdjęcia inline, reszta jako pobranie).
+- **Wykonawcy = wspólny rejestr `Subcontractor`** (Przeroby → Podwykonawcy). Na pozycji zmiany jest „+ Nowy wykonawca" (`POST /api/zmiany/wykonawcy`: nazwa, e-mail, telefon), żeby osoba z samym uprawnieniem `zmiany` nie potrzebowała dostępu do Przerobów. Ta sama nazwa → bez duplikatu (zwraca istniejącego, nieaktywnego przywraca, puste e-mail/telefon uzupełnia).
 - **Nazwy**: modele `UnitChange*`, helpery `lib/zmiany/`, strona wykonawcy `/z/[token]` (obok `/w/[token]` z Odbiorów; `hashToken`/`newToken`/`requireUser` reużyte z `lib/odbiory/server.ts`).
 
 ## Statusy
@@ -54,7 +55,7 @@ Wejścia: zakładka `/zmiany` (lista z filtrami: status, wykonawca, „w cenie l
 - AI rozbijające opis/mail klienta na pozycje per branża (wzorzec `api/odbiory/ai/parse`).
 - Pinezka zmiany na rzucie kondygnacji (viewer z Rzutów/Odbiorów).
 - PDF wyceny do akceptacji klienta + dopłata jako `ContractPayment` w harmonogramie umowy.
-- Automatyczny narzut (koszt → cena dla klienta) ustawiany w `/settings`.
+- Domyślny narzut wspólny dla zespołu w `/settings` (dziś pamiętany per przeglądarka).
 - Terminy graniczne z harmonogramu Budowy („elektryka zamyka się przed tynkami").
 - Powiadomienie (zadanie na pulpicie / mail), gdy wykonawca odpowie.
 - Most do odbioru lokalu: lista wykonanych zmian jako checklista.

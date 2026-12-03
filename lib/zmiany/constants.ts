@@ -129,6 +129,29 @@ export function changeTotals(items: ItemForTotals[]) {
   return { cost, freeCost, clientTotal }
 }
 
+/**
+ * Marża na pozycjach PŁATNYCH, w zł netto: cena klienta (brutto → netto wg stawki VAT lokalu)
+ * minus koszt wykonawcy. Liczy tylko pozycje, które mają ustawioną cenę dla klienta.
+ */
+export function changeMargin(items: ItemForTotals[], vatRate: number) {
+  let revenueNet = 0
+  let cost = 0
+  for (const i of items) {
+    if (i.status === 'NIEWYKONALNA' || i.billing === 'W_CENIE' || i.clientPrice == null) continue
+    revenueNet += i.clientPrice / (1 + vatRate / 100)
+    cost += i.cost || 0
+  }
+  return { revenueNet, cost, margin: revenueNet - cost }
+}
+
+/** Liczba z pola tekstowego („1 250,50" → 1250.5); null gdy puste / nieliczbowe. */
+export function parseNum(v: string): number | null {
+  const t = v.replace(/\s/g, '').replace(',', '.')
+  if (t === '') return null
+  const n = parseFloat(t)
+  return isFinite(n) ? n : null
+}
+
 /** Zbiorcza etykieta rozliczenia zmiany na podstawie pozycji. */
 export function changeBillingSummary(items: { billing: string }[]): 'PLATNA' | 'W_CENIE' | 'MIESZANA' | null {
   if (items.length === 0) return null

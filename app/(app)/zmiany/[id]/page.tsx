@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { formatDate, formatDateTime } from '@/lib/utils'
-import { changeBillingSummary, changeTotals, fmtZl, type ChangeStatus } from '@/lib/zmiany/constants'
+import { changeBillingSummary, changeMargin, changeTotals, fmtZl, type ChangeStatus } from '@/lib/zmiany/constants'
 import { freeChangesUsed } from '@/lib/zmiany/server'
 import {
   ChangeDispatch,
@@ -32,7 +32,7 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
       where: { id: params.id },
       include: {
         client: { select: { id: true, firstName: true, lastName: true, freeChangesLimit: true, freeChangesNote: true } },
-        unit: { select: { id: true, number: true } },
+        unit: { select: { id: true, number: true, vatRate: true } },
         items: { orderBy: { position: 'asc' } },
         files: { orderBy: { uploadedAt: 'desc' } },
         dispatches: { orderBy: { createdAt: 'desc' } },
@@ -79,6 +79,11 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
   }))
   const generalFiles = change.files.filter((f) => !f.itemId).map(toFileRow)
   const totals = changeTotals(change.items)
+  // Stawka VAT zmiany = stawka lokalu (zmiana jest częścią dostawy lokalu); bez lokalu 8%.
+  const vatRate = change.unit?.vatRate ?? 8
+  const marginInfo = changeMargin(change.items, vatRate)
+  const pricedCount = change.items.filter((i) => i.billing !== 'W_CENIE' && i.status !== 'NIEWYKONALNA' && i.clientPrice != null).length
+  const unpricedCount = change.items.filter((i) => i.billing !== 'W_CENIE' && i.status !== 'NIEWYKONALNA' && i.clientPrice == null).length
   const bill = changeBillingSummary(change.items)
   const used = change.client ? await freeChangesUsed(change.client.id) : 0
   const overdue =
@@ -126,6 +131,7 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
               items={items}
               subs={allSubs}
               defaultBilling={bill === 'W_CENIE' ? 'W_CENIE' : 'PLATNA'}
+              vatRate={vatRate}
             />
           </Panel>
 
@@ -197,12 +203,24 @@ export default async function ChangeDetailPage({ params }: { params: { id: strin
               <Meta label="Dopłata klienta (brutto)">
                 <span className="tabular-nums font-medium">{totals.clientTotal > 0 ? fmtZl(totals.clientTotal) : bill === 'W_CENIE' ? '0 zł — w cenie lokalu' : '—'}</span>
               </Meta>
+              {pricedCount > 0 && (
+                <Meta label={`Marża na pozycjach płatnych (netto, VAT ${vatRate}%)`}>
+                  <span className={`tabular-nums font-medium ${marginInfo.margin < 0 ? 'text-red-600' : 'text-green-700'}`}>
+                    {fmtZl(Math.round(marginInfo.margin * 100) / 100)}
+                  </span>
+                </Meta>
+              )}
               {totals.freeCost > 0 && (
                 <Meta label="W tym w cenie lokalu (nasz koszt)">
                   <span className="tabular-nums font-medium text-green-700">{fmtZl(totals.freeCost)}</span>
                 </Meta>
               )}
             </dl>
+            {unpricedCount > 0 && (
+              <p className="mt-3 text-xs text-amber-600">
+                {unpricedCount} poz. płatnych bez ceny dla klienta — ustaw ją na pozycji (ręcznie albo narzutem).
+              </p>
+            )}
             {change.client && (
               <div className="mt-4 pt-4 border-t border-gray-100">
                 <FreeChangesPool
