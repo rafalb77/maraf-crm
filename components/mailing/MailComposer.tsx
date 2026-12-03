@@ -1,13 +1,27 @@
 'use client'
 import { useRef, useState } from 'react'
 import { Client } from '@prisma/client'
-import { CLIENT_STATUS_LABELS, type ClientStatus } from '@/lib/types'
+import {
+  CLIENT_STATUS_LABELS,
+  CONTRACT_STAGE_ORDER,
+  CONTRACT_TYPE_LABELS,
+  type ClientStatus,
+  type ContractType,
+} from '@/lib/types'
 import { RichEditor } from './RichEditor'
 
 const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export function MailComposer({ clients }: { clients: Client[] }) {
+export function MailComposer({
+  clients,
+  signedStagesByClient = {},
+}: {
+  clients: Client[]
+  /** clientId → najdalsze podpisane etapy jego aktywnych umów (patrz mailing/page.tsx) */
+  signedStagesByClient?: Record<string, ContractType[]>
+}) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [filterContract, setFilterContract] = useState('')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
@@ -21,6 +35,7 @@ export function MailComposer({ clients }: { clients: Client[] }) {
 
   const filtered = clients.filter((c) => {
     if (filterStatus && c.status !== filterStatus) return false
+    if (filterContract && !signedStagesByClient[c.id]?.includes(filterContract as ContractType)) return false
     if (search) {
       const q = search.toLowerCase()
       return `${c.firstName} ${c.lastName} ${c.email || ''}`.toLowerCase().includes(q)
@@ -119,11 +134,25 @@ export function MailComposer({ clients }: { clients: Client[] }) {
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className={inputCls + ' bg-white mb-3'}
+          className={inputCls + ' bg-white mb-2'}
         >
           <option value="">Wszystkie statusy</option>
           {Object.entries(CLIENT_STATUS_LABELS).map(([v, l]) => (
             <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+        <select
+          value={filterContract}
+          onChange={(e) => setFilterContract(e.target.value)}
+          className={inputCls + ' bg-white mb-3'}
+          title="Klienci (także współkupujący), których aktywna umowa ma podpisany dany etap jako ostatni"
+        >
+          <option value="">Dowolna umowa / bez umowy</option>
+          {CONTRACT_STAGE_ORDER.map((s) => (
+            <option key={s} value={s}>
+              Podpisana: {CONTRACT_TYPE_LABELS[s]} (
+              {clients.filter((c) => signedStagesByClient[c.id]?.includes(s)).length})
+            </option>
           ))}
         </select>
         <div className="flex gap-2 mb-3 text-xs">
@@ -133,7 +162,11 @@ export function MailComposer({ clients }: { clients: Client[] }) {
         </div>
         <div className="max-h-96 overflow-y-auto -mx-2">
           {filtered.length === 0 ? (
-            <p className="text-gray-400 text-sm px-2">Brak klientów z adresem email</p>
+            <p className="text-gray-400 text-sm px-2">
+              {filterStatus || filterContract || search
+                ? 'Brak klientów spełniających filtry (z adresem email)'
+                : 'Brak klientów z adresem email'}
+            </p>
           ) : (
             filtered.map((c) => (
               <label
