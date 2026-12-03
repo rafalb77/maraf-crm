@@ -19,6 +19,7 @@ export const ALL_PERMISSIONS = [
   'sales',
   'service',
   'cases',
+  'zmiany',
   'mailing',
   'calendar',
   'przeroby',
@@ -47,6 +48,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   sales: 'Sprzedaż',
   service: 'Serwis',
   cases: 'Sprawy',
+  zmiany: 'Zmiany lokatorskie',
   mailing: 'Mailing',
   calendar: 'Kalendarz',
   przeroby: 'Przeroby',
@@ -74,6 +76,7 @@ const PREFERRED_LANDING_ORDER: Permission[] = [
   'units',
   'service',
   'cases',
+  'zmiany',
   'mailing',
   'calendar',
   'budowa',
@@ -109,6 +112,7 @@ export function getRequiredPermission(pathname: string): Permission | 'admin' | 
   if (pathname.startsWith('/rezerwacje')) return 'sales' // moduł rezerwacji — workflow sprzedażowy
   if (pathname.startsWith('/service')) return 'service'
   if (pathname.startsWith('/cases')) return 'cases'
+  if (pathname.startsWith('/zmiany')) return 'zmiany' // zmiany lokatorskie
   if (pathname.startsWith('/mailing')) return 'mailing'
   if (pathname.startsWith('/calendar')) return 'calendar'
   if (pathname.startsWith('/przeroby')) return 'przeroby'
@@ -120,6 +124,8 @@ export function getRequiredPermission(pathname: string): Permission | 'admin' | 
   if (pathname.startsWith('/settings')) return 'admin'
   // Strona wykonawcy (pakiet usterek po tokenie) — publiczna, gate = token w route handlerze
   if (pathname === '/w' || pathname.startsWith('/w/')) return null
+  // Strona wykonawcy zmian lokatorskich (po tokenie) — publiczna jak /w
+  if (pathname === '/z' || pathname.startsWith('/z/')) return null
 
   // API
   if (pathname.startsWith('/api/dashboard')) return 'dashboard'
@@ -132,6 +138,8 @@ export function getRequiredPermission(pathname: string): Permission | 'admin' | 
   if (pathname.startsWith('/api/reservations')) return 'sales' // przedłużenie/zwolnienie rezerwacji miękkich
   if (pathname.startsWith('/api/service')) return 'service'
   if (pathname.startsWith('/api/cases')) return 'cases'
+  if (pathname.startsWith('/api/zmiany')) return 'zmiany'
+  // /api/public/zmiany/* — strona wykonawcy, autoryzacja tokenem w handlerze
   if (pathname.startsWith('/api/mailing')) return 'mailing'
   if (pathname.startsWith('/api/calendar')) return 'calendar'
   if (pathname.startsWith('/api/przeroby')) return 'przeroby'

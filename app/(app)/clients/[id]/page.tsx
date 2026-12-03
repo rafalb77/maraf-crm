@@ -24,6 +24,7 @@ import { ClientTasksPanel, type ClientTaskRow } from '@/components/clients/Clien
 import { ContractDealCard } from '@/components/clients/ContractDealCard'
 import { ClientUnitsPanel } from '@/components/clients/ClientUnitsPanel'
 import { ClientTimeline } from '@/components/clients/ClientTimeline'
+import { ClientChangesPanel } from '@/components/zmiany/ClientChangesPanel'
 
 export default async function ClientDetailPage({ params }: { params: { id: string } }) {
   await expireSoftReservations()
@@ -344,6 +345,13 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
               </div>
             )}
           </div>
+
+          {/* Zmiany lokatorskie + pula „w cenie lokalu" (widoczne z uprawnieniem `zmiany`) */}
+          <ClientChangesPanel
+            clientId={client.id}
+            freeChangesLimit={client.freeChangesLimit}
+            freeChangesNote={client.freeChangesNote}
+          />
 
           {/* Notes */}
           {client.notes && (

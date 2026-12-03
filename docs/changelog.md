@@ -4,6 +4,14 @@ Krótkie wpisy „co i **dlaczego**". Bez listy wszystkich commitów — od tego
 
 ---
 
+## 2026-12-03
+
+### Zmiany lokatorskie — nowy moduł `/zmiany`
+**Powód**: zmiany nabywców (ścianki, elektryka, wod-kan) szły mailami i telefonami — brak jednego miejsca na opis, pliki klienta, wycenę wykonawcy i informację, czy zmiana jest płatna.
+**Implementacja**: zgłoszenie dzielone na pozycje per branża, każda z własnym wykonawcą; wysyłka po prywatnym linku `/z/[token]` (wzorzec pakietu z Odbiorów), wykonawca wycenia/odmawia/oznacza wykonanie bez logowania i bez danych klienta. **Rozliczenie jest na poziomie pozycji** (`PLATNA` / `W_CENIE`), bo zmiany „w cenie lokalu" to element negocjacji sprzedażowej i bywają mieszane; koszt wykonawcy pozycji gratis liczymy jako koszt ustępstwa i odejmujemy od puli klienta (`Client.freeChangesLimit`) — przekroczenie ostrzega, nie blokuje. Szczegóły: `docs/zmiany-lokatorskie-decyzje.md`.
+
+---
+
 ## 2026-07-16
 
 ### Responsywność — mobile dla CRM, tablet dla back-office

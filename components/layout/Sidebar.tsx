@@ -60,6 +60,11 @@ const ICONS = {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
     </svg>
   ),
+  zmiany: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+    </svg>
+  ),
   cases: (
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
@@ -161,6 +166,7 @@ const WORKSPACES: Workspace[] = [
           { href: '/sales', label: 'Sprzedaż', icon: ICONS.sales },
           { href: '/service', label: 'Serwis', icon: ICONS.service },
           { href: '/cases', label: 'Sprawy', icon: ICONS.cases },
+          { href: '/zmiany', label: 'Zmiany lokatorskie', icon: ICONS.zmiany },
           { href: '/mailing', label: 'Mailing', icon: ICONS.mailing },
           { href: '/calendar', label: 'Kalendarz', icon: ICONS.calendar },
           { href: '/statystyki', label: 'Statystyki', icon: ICONS.stats },

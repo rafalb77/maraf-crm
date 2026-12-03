@@ -90,6 +90,11 @@ model Client {
   contractClients ContractClient[]
   offers          Offer[]
   cases           Case[]
+  unitChanges     UnitChange[]
+  // Zmiany lokatorskie „w cenie lokalu" — pula wynegocjowana przy sprzedaży.
+  // Limit w zł netto (wg kosztu wykonawcy); null + notatka = bez limitu kwotowego.
+  freeChangesLimit Float?
+  freeChangesNote  String?
   tasks           Task[]
 
   @@index([ownerId])
@@ -151,6 +156,7 @@ model Unit {
   escrowDeposits   EscrowDeposit[]
   priceHistory     PriceHistory[]
   cases            Case[]
+  unitChanges      UnitChange[]
   tasks            Task[]
   defects          Defect[] // moduł Odbiory
 }
@@ -785,6 +791,9 @@ model Subcontractor {
   inspections Inspection[]
   defects     Defect[]
   dispatches  Dispatch[]
+  // Moduł Zmiany lokatorskie
+  unitChangeItems      UnitChangeItem[]
+  unitChangeDispatches UnitChangeDispatch[]
 }
 
 // Umowa z podwykonawcą — kosztorys umowny w pozycjach (ContractWorkItem)
@@ -2165,4 +2174,128 @@ model DispatchItem {
   defect   Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
 
   @@unique([dispatchId, defectId])
+}
+
+// =============================================================
+// MODUŁ: ZMIANY LOKATORSKIE (/zmiany)
+// =============================================================
+// Zmiany zgłaszane przez nabywcę lokalu w trakcie budowy (ścianki, elektryka, wod-kan...).
+// Zgłoszenie dzieli się na pozycje per branża; każda pozycja ma wykonawcę, który dostaje
+// prywatny link /z/[token] (bez logowania). Patrz docs/zmiany-lokatorskie-decyzje.md.
+//
+// status: ZGLOSZONA | W_WYCENIE | DO_AKCEPTACJI | ZLECONA | WYKONANA | ROZLICZONA | ODRZUCONA
+model UnitChange {
+  id          String    @id @default(cuid())
+  number      String    @unique // ZL/2026/0014
+  title       String
+  description String?
+  status      String    @default("ZGLOSZONA")
+  clientId    String?
+  unitId      String?
+  deadline    DateTime? // termin, do którego zmiana musi być wykonana / zamknięta
+  acceptedAt  DateTime? // akceptacja wyceny przez klienta
+  closedAt    DateTime?
+  createdById String? // skalar bez FK (wzorzec AuditLog)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  client     Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  unit       Unit?                @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  items      UnitChangeItem[]
+  files      UnitChangeFile[]
+  dispatches UnitChangeDispatch[]
+  events     UnitChangeEvent[]
+
+  @@index([status])
+  @@index([clientId])
+  @@index([unitId])
+}
+
+// Pozycja zmiany — jedna branża / jeden wykonawca.
+// kind:    SCIANKI | ELEKTRYKA | WOD_KAN | CO | WENTYLACJA | STOLARKA | INNE
+// status:  NOWA | WYSLANA | PRZYJETA | WYCENIONA | NIEWYKONALNA | WYKONANA
+// billing: PLATNA (klient dopłaca clientPrice) | W_CENIE (gratis — w cenie lokalu;
+//          koszt wykonawcy nadal liczony i pomniejsza pulę Client.freeChangesLimit)
+model UnitChangeItem {
+  id              String    @id @default(cuid())
+  changeId        String
+  position        Int       @default(0)
+  kind            String    @default("INNE")
+  description     String?
+  subcontractorId String?
+  status          String    @default("NOWA")
+  billing         String    @default("PLATNA")
+  cost            Float? // wycena wykonawcy, zł netto
+  clientPrice     Float? // cena dla klienta, zł brutto (tylko PLATNA)
+  contractorNote  String? // odpowiedź wykonawcy (uwagi / powód odmowy)
+  contractorDueAt DateTime? // termin wykonania podany przez wykonawcę
+  doneAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  change        UnitChange       @relation(fields: [changeId], references: [id], onDelete: Cascade)
+  subcontractor Subcontractor?   @relation(fields: [subcontractorId], references: [id], onDelete: SetNull)
+  files         UnitChangeFile[]
+
+  @@index([changeId])
+  @@index([subcontractorId])
+}
+
+// Załącznik zmiany. source: KLIENT | WEWNETRZNY | WYKONAWCA
+// itemId = plik dotyczy jednej pozycji (wykonawca widzi pliki bez pozycji + pliki swoich pozycji).
+model UnitChangeFile {
+  id           String   @id @default(cuid())
+  changeId     String
+  itemId       String?
+  filename     String
+  url          String // /uploads/zmiany/<changeId>/<ts>-<safeName>
+  mimeType     String
+  size         Int?
+  source       String   @default("KLIENT")
+  uploadedById String? // skalar bez FK
+  uploadedAt   DateTime @default(now())
+
+  change UnitChange      @relation(fields: [changeId], references: [id], onDelete: Cascade)
+  item   UnitChangeItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@index([changeId])
+}
+
+// Wysyłka do wykonawcy — prywatny link po tokenie (wzorzec Dispatch z Odbiorów).
+// Obejmuje wszystkie pozycje zmiany przypisane do tego wykonawcy (dynamicznie).
+// status: UTWORZONY | WYSLANY | OTWARTY | ODPOWIEDZIANY | ZAMKNIETY
+model UnitChangeDispatch {
+  id              String    @id @default(cuid())
+  changeId        String
+  subcontractorId String
+  tokenHash       String    @unique
+  tokenExpiresAt  DateTime
+  status          String    @default("UTWORZONY")
+  sentAt          DateTime?
+  sentTo          String?
+  openedAt        DateTime? // pierwsze otwarcie linku przez wykonawcę
+  respondedAt     DateTime?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  change        UnitChange    @relation(fields: [changeId], references: [id], onDelete: Cascade)
+  subcontractor Subcontractor @relation(fields: [subcontractorId], references: [id], onDelete: Cascade)
+
+  @@index([changeId])
+}
+
+// Oś zdarzeń zmiany. actorType: USER | WYKONAWCA | SYSTEM
+model UnitChangeEvent {
+  id        String   @id @default(cuid())
+  changeId  String
+  event     String // UTWORZONO | STATUS | POZYCJA | PLIK | WYSLANO | OTWARTO | ODPOWIEDZ | WYKONANO
+  details   String?
+  actorType String   @default("USER")
+  actorName String?
+  createdAt DateTime @default(now())
+
+  change UnitChange @relation(fields: [changeId], references: [id], onDelete: Cascade)
+
+  @@index([changeId, createdAt])
 }

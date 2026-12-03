@@ -37,6 +37,10 @@ const MIME: Record<string, string> = {
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.dxf': 'application/dxf',
+  '.dwg': 'application/acad',
+  '.heic': 'image/heic',
+  '.doc': 'application/msword',
+  '.xls': 'application/vnd.ms-excel',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
